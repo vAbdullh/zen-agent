@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Floating Face: two graphite eyes and a minimal mouth, no head. -->
+  <defs>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3d44"/>
+      <stop offset="0.5" stop-color="#5a5e68"/>
+      <stop offset="1" stop-color="#474b54"/>
+    </linearGradient>
+    <radialGradient id="p" cx="0.42" cy="0.38" r="0.7">
+      <stop offset="0" stop-color="#26282e"/>
+      <stop offset="1" stop-color="#0a0b0d"/>
+    </radialGradient>
+  </defs>
+  <g stroke="#ffffff" stroke-opacity="0.55" stroke-width="22">
+    <rect x="150" y="250" width="300" height="400" rx="150" fill="url(#s)"/>
+    <rect x="574" y="250" width="300" height="400" rx="150" fill="url(#s)"/>
+  </g>
+  <circle cx="312" cy="470" r="96" fill="url(#p)"/>
+  <circle cx="736" cy="470" r="96" fill="url(#p)"/>
+  <circle cx="280" cy="432" r="30" fill="#f2f3f5"/>
+  <circle cx="704" cy="432" r="30" fill="#f2f3f5"/>
+  <path d="M432 800 Q512 860 592 800" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="64" stroke-linecap="round"/>
+  <path d="M432 800 Q512 860 592 800" fill="none" stroke="#5a5e68" stroke-width="36" stroke-linecap="round"/>
+</svg>

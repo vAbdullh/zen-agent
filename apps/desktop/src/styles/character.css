@@ -1,0 +1,198 @@
+.character-window {
+  position: fixed;
+  inset: 0;
+  cursor: grab;
+}
+
+/* Registered so a backdrop change fades the palette instead of snapping. */
+@property --zen-sclera-top { syntax: '<color>'; inherits: true; initial-value: #2e3137; }
+@property --zen-sclera-mid { syntax: '<color>'; inherits: true; initial-value: #4d515a; }
+@property --zen-sclera-bottom { syntax: '<color>'; inherits: true; initial-value: #3c3f47; }
+@property --zen-ink-soft { syntax: '<color>'; inherits: true; initial-value: #5e636d; }
+@property --zen-rim { syntax: '<color>'; inherits: true; initial-value: rgba(255, 255, 255, 0.22); }
+
+.zen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  --zen-iris-opacity: 0.55;
+  transition:
+    --zen-sclera-top 0.8s ease,
+    --zen-sclera-mid 0.8s ease,
+    --zen-sclera-bottom 0.8s ease,
+    --zen-ink-soft 0.8s ease,
+    --zen-rim 0.8s ease;
+}
+
+/* Adaptive contrast: over dark apps the same graphite face is lifted a few
+   steps (eyes, brows, mouth outline, hairline rims). Same design, no glow;
+   over light backgrounds the original darker palette from base.css applies. */
+.zen[data-backdrop='dark'],
+:root[data-theme='dark'] .chat-avatar .zen {
+  --zen-sclera-top: #3b3f47;
+  --zen-sclera-mid: #646974;
+  --zen-sclera-bottom: #51555e;
+  --zen-ink-soft: #7c828d;
+  --zen-rim: rgba(255, 255, 255, 0.32);
+  --zen-iris-opacity: 0.7;
+}
+
+/* The floating layer; its transform is driven at a low frame rate by
+   useFloat(). No CSS filter here on purpose: a filter on this layer re-runs on
+   every animated frame. Edge contrast is baked into the SVG instead (light
+   hairline rims for dark wallpapers; the graphite itself reads on light ones). */
+.zen-face {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+/* --- Eyes --- */
+.zen-sclera {
+  fill: url(#zen-sclera-fill);
+}
+.zen-eye-rim {
+  fill: none;
+  stroke: var(--zen-rim);
+  stroke-width: 1;
+}
+.zen-lid-shade {
+  fill: url(#zen-lid-fill);
+}
+.zen-pupil {
+  fill: url(#zen-pupil-fill);
+}
+.zen-iris {
+  fill: none;
+  stroke: var(--zen-tint);
+  stroke-opacity: var(--zen-iris-opacity);
+  stroke-width: 1.1;
+  transition: stroke 0.6s ease;
+}
+.zen-glint {
+  fill: #f2f3f5;
+  opacity: 0.9;
+}
+.zen-glint-soft {
+  opacity: 0.4;
+}
+.zen-eye-arc {
+  fill: none;
+  stroke: var(--zen-ink-soft);
+  stroke-width: 4.4;
+  stroke-linecap: round;
+}
+
+/* --- Brows, mouth, cheeks --- */
+.zen-brow {
+  fill: none;
+  stroke: var(--zen-ink-soft);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+.zen-brow-rim,
+.zen-mouth-rim {
+  fill: none;
+  stroke: var(--zen-rim);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.zen-brow-rim {
+  stroke-width: 5;
+}
+.zen-mouth-rim {
+  stroke-width: 4.4;
+}
+.zen-mouth {
+  fill: var(--zen-mouth-fill);
+  stroke: var(--zen-ink-soft);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.zen-cheek {
+  fill: url(#zen-cheek-fill);
+}
+
+.zen-hit-overlay {
+  fill: rgba(255, 80, 120, 0.08);
+  stroke: #ff5078;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
+/* --- State indicators (temporary, graphite, never permanent UI) --- */
+.zen-indicator {
+  fill: var(--zen-ink-soft);
+  pointer-events: none;
+}
+.zen-indicator text {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-weight: 700;
+}
+.zen-sparkles path {
+  fill: #d4d7dc;
+}
+.zen-zs text {
+  opacity: 0;
+  animation: zen-z 3.6s ease-in-out infinite;
+}
+.zen-zs text:nth-child(2) { animation-delay: 1.2s; }
+.zen-zs text:nth-child(3) { animation-delay: 2.4s; }
+
+.zen-dots circle {
+  animation: zen-pulse 1.5s ease-in-out infinite;
+}
+.zen-dots circle:nth-child(2) { animation-delay: 0.2s; }
+.zen-dots circle:nth-child(3) { animation-delay: 0.4s; }
+
+.zen-ring-track {
+  fill: none;
+  stroke: var(--zen-ink-soft);
+  stroke-opacity: 0.3;
+  stroke-width: 2.2;
+}
+.zen-ring {
+  fill: none;
+  stroke: var(--zen-ink-soft);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 12 32;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: zen-spin 1.1s linear infinite;
+}
+.zen-question text {
+  animation: zen-bob 2s ease-in-out infinite;
+}
+
+@keyframes zen-z {
+  0% { opacity: 0; transform: translate(0, 4px); }
+  30% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(3px, -6px); }
+}
+@keyframes zen-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@keyframes zen-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes zen-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+/* Honour Windows' "Animation effects = off" for the CSS-driven indicators. */
+@media (prefers-reduced-motion: reduce) {
+  .zen-dots circle,
+  .zen-ring,
+  .zen-question text {
+    animation: none !important;
+  }
+  .zen-zs text {
+    animation: none !important;
+    opacity: 0.8;
+  }
+}

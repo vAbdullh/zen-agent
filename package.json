@@ -1,0 +1,13 @@
+{
+  "name": "myagent",
+  "private": true,
+  "workspaces": [
+    "apps/desktop"
+  ],
+  "scripts": {
+    "dev": "npm run tauri:dev -w apps/desktop",
+    "build": "npm run tauri:build -w apps/desktop",
+    "typecheck": "npm run typecheck -w apps/desktop",
+    "build:web": "npm run build -w apps/desktop"
+  }
+}
