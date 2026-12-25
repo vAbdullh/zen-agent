@@ -27,6 +27,10 @@ interface CharacterAnimationsProps {
   pointer: { x: number; y: number } | null;
   hitRegion?: { cx: number; cy: number; rx: number; ry: number } | null;
   backdrop?: 'dark' | 'light';
+  /** Live loudness of ZEN's voice (0..1) while really speaking; null = simulated mouth. */
+  speechLevel?: number | null;
+  /** Live loudness of the user's voice (0..1) while listening. */
+  listenLevel?: number;
 }
 
 const scaleEye = (eye: EyeShape, k: number): EyeShape => (eye.arc === null ? { ...eye, open: eye.open * k } : eye);
@@ -80,6 +84,8 @@ export function CharacterAnimations({
   pointer,
   hitRegion,
   backdrop,
+  speechLevel = null,
+  listenLevel = 0,
 }: CharacterAnimationsProps) {
   const visual = STATE_VISUALS[state];
 
@@ -97,7 +103,12 @@ export function CharacterAnimations({
     pointer: visual.closedEyes ? null : pointer,
     origin: FACE_CENTER,
   });
-  const speech = useSpeech(!!visual.speaking, paused, reduced);
+  const realSpeech = speechLevel !== null && !!visual.speaking;
+  const simulated = useSpeech(!!visual.speaking && !realSpeech, paused, reduced);
+  // Real audio: the mouth follows what the user hears (softened under reduced motion).
+  const speech = realSpeech ? Math.min(1, speechLevel * 1.15) * (reduced ? 0.5 : 1) : simulated;
+  // Listening: pupils open up slightly with the user's voice.
+  const pupilScale = (visual.pupilScale ?? 1) * (state === 'listening' && !reduced ? 1 + 0.12 * listenLevel : 1);
 
   const pose = useMemo(() => composePose(face, visual, speech), [face, visual, speech]);
 
@@ -119,7 +130,7 @@ export function CharacterAnimations({
       blinking={blinking}
       talking={!!visual.speaking}
       tint={visual.tint}
-      pupilScale={visual.pupilScale}
+      pupilScale={pupilScale}
       browLift={visual.browLift}
       tilt={reduced ? 0 : visual.tilt + curiousTilt}
       indicator={visual.indicator}

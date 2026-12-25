@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { FaceContrast, MotionPref, PrefsView, ThemePref } from '@shared/types/ipc';
 import { call } from '../../services/native';
+import { voiceCommand } from '../../hooks/useVoice';
+import { describeVoice, useVoice } from '../../state/voiceStore';
 
 function Segmented<T extends string>({
   value,
@@ -118,6 +121,8 @@ export function SettingsPanel({ prefs }: { prefs: PrefsView }) {
         </Row>
       </section>
 
+      <VoiceSection prefs={prefs} run={run} />
+
       <section>
         <h2>Startup</h2>
         <Row title="Launch at Windows sign-in" hint="Runs in your user session, not as a service">
@@ -132,17 +137,109 @@ export function SettingsPanel({ prefs }: { prefs: PrefsView }) {
           <li><kbd>Double-click</kbd> ZEN to open chat</li>
           <li><kbd>Esc</kbd> Close chat</li>
           <li><kbd>Right-click</kbd> ZEN for the menu</li>
+          <li>Say <kbd>Hey ZEN</kbd> to talk · click ZEN to interrupt</li>
         </ul>
       </section>
 
       {error && <div className="settings-error">{error}</div>}
 
       <footer className="settings-footer">
-        <span>ZEN · Phase 1 preview</span>
+        <span>ZEN · Phase 2 preview</span>
         <button className="button danger" onClick={() => run(call('exit_app'))}>
           Exit ZEN
         </button>
       </footer>
     </div>
+  );
+}
+
+function DeviceSelect({
+  label,
+  value,
+  options,
+  fallback,
+  onChange,
+}: {
+  label: string;
+  value: string | null;
+  options: string[];
+  fallback: string | null;
+  onChange: (device: string) => void;
+}) {
+  // Keep a saved device visible even while it is unplugged.
+  const all = value && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <select className="select" aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">System default{fallback ? ` (${fallback})` : ''}</option>
+      {all.map((d) => (
+        <option key={d} value={d}>
+          {options.includes(d) ? d : `${d} (not connected)`}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function VoiceSection({ prefs, run }: { prefs: PrefsView; run: (p: Promise<unknown>) => void }) {
+  const voice = useVoice(
+    useShallow((v) => ({
+      service: v.service,
+      state: v.state,
+      mic: v.mic,
+      progress: v.progress,
+      error: v.error,
+      devices: v.devices,
+      wakeEngine: v.wakeEngine,
+    })),
+  );
+  const running = voice.service === 'running';
+
+  // Refresh the device list whenever the service (re)starts or Settings opens.
+  useEffect(() => {
+    if (running) void voiceCommand({ cmd: 'list_devices' }).catch(() => {});
+  }, [running]);
+
+  const setDevice = (key: 'voiceInputDevice' | 'voiceOutputDevice') => (device: string) =>
+    run(call('update_prefs', { patch: { [key]: device } }));
+
+  return (
+    <section>
+      <h2>Voice</h2>
+      <Row title="Voice" hint={`${describeVoice(voice)}${voice.wakeEngine ? ` · wake word: ${voice.wakeEngine}` : ''}`}>
+        <Toggle label="Voice" checked={prefs.voiceEnabled} onChange={(enabled) => run(call('voice_set_enabled', { enabled }))} />
+      </Row>
+      {voice.error && voice.service !== 'running' && <div className="settings-row-hint voice-error">{voice.error.message}</div>}
+      <Row title="Microphone">
+        <DeviceSelect
+          label="Microphone"
+          value={prefs.voiceInputDevice}
+          options={voice.devices?.inputs ?? []}
+          fallback={voice.devices?.defaultInput ?? null}
+          onChange={setDevice('voiceInputDevice')}
+        />
+      </Row>
+      <Row title="Speaker">
+        <DeviceSelect
+          label="Speaker"
+          value={prefs.voiceOutputDevice}
+          options={voice.devices?.outputs ?? []}
+          fallback={voice.devices?.defaultOutput ?? null}
+          onChange={setDevice('voiceOutputDevice')}
+        />
+      </Row>
+      <div className="settings-actions">
+        <button className="button" disabled={!running} onClick={() => run(voiceCommand({ cmd: 'say', text: 'Hello! This is how I sound.' }))}>
+          Test voice
+        </button>
+        <button className="button" onClick={() => run(call('open_mic_settings'))}>
+          Microphone privacy…
+        </button>
+        {prefs.voiceEnabled && (
+          <button className="button" onClick={() => run(call('voice_restart'))}>
+            Restart voice
+          </button>
+        )}
+      </div>
+    </section>
   );
 }

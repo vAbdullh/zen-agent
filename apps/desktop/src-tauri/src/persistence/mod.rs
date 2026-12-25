@@ -65,6 +65,11 @@ pub struct Prefs {
     /// Set once autostart has been enabled on first (release) launch, so a
     /// user who later disables it is not overridden.
     pub autostart_initialized: bool,
+    /// Voice service (wake word, speech) on/off.
+    pub voice_enabled: bool,
+    /// Audio device names; None or empty = system default.
+    pub voice_input_device: Option<String>,
+    pub voice_output_device: Option<String>,
 }
 
 impl Default for Prefs {
@@ -77,6 +82,9 @@ impl Default for Prefs {
             motion: MotionPref::System,
             face_contrast: FaceContrast::Auto,
             autostart_initialized: false,
+            voice_enabled: true,
+            voice_input_device: None,
+            voice_output_device: None,
         }
     }
 }
@@ -90,6 +98,9 @@ pub struct PrefsView {
     pub motion: MotionPref,
     pub face_contrast: FaceContrast,
     pub autostart: bool,
+    pub voice_enabled: bool,
+    pub voice_input_device: Option<String>,
+    pub voice_output_device: Option<String>,
 }
 
 /// Partial update from the frontend (`shared/types/ipc.ts` → `PrefsPatch`).
@@ -99,6 +110,9 @@ pub struct PrefsPatch {
     pub theme: Option<ThemePref>,
     pub motion: Option<MotionPref>,
     pub face_contrast: Option<FaceContrast>,
+    /// "" selects the system default device.
+    pub voice_input_device: Option<String>,
+    pub voice_output_device: Option<String>,
 }
 
 struct Inner {
@@ -212,6 +226,9 @@ pub fn view(app: &AppHandle) -> PrefsView {
         motion: prefs.motion,
         face_contrast: prefs.face_contrast,
         autostart: autostart_enabled(app),
+        voice_enabled: prefs.voice_enabled,
+        voice_input_device: prefs.voice_input_device,
+        voice_output_device: prefs.voice_output_device,
     }
 }
 

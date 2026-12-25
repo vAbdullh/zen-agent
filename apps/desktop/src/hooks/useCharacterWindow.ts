@@ -4,6 +4,8 @@ import { HIT_REGION } from '../components/character/geometry';
 import { useCompanion } from '../state/companionStore';
 import { call, currentWindow, subscribe, UI_EVENTS } from '../services/native';
 import { logger } from '../services/logger';
+import { useVoice } from '../state/voiceStore';
+import { voiceCommand } from './useVoice';
 
 const DRAG_THRESHOLD_PX = 4;
 
@@ -11,6 +13,7 @@ const DRAG_THRESHOLD_PX = 4;
  * Pointer handling for the character window:
  *  - press + move > 4px → native window drag (so a plain click / double-click
  *    is not swallowed by the OS move loop)
+ *  - click while ZEN is talking → interrupt (barge-in by touch)
  *  - double-click → open chat
  *  - right-click → native context menu
  *  - hover → eyes follow the cursor; touching a sleeping character wakes it
@@ -49,8 +52,14 @@ export function useCharacterPointer() {
       });
   }, []);
 
-  const onPointerUp = useCallback(() => {
+  const onPointerUp = useCallback((e: PointerEvent) => {
+    const wasClick = e.button === 0 && press.current && !press.current.dragging;
     press.current = null;
+    const voice = useVoice.getState().state;
+    if (wasClick && (voice === 'speaking' || voice === 'thinking' || voice === 'transcribing')) {
+      logger.info('[character] click → interrupt');
+      void voiceCommand({ cmd: 'interrupt' }).catch(() => {});
+    }
   }, []);
 
   const onPointerEnter = useCallback(() => interact(), [interact]);

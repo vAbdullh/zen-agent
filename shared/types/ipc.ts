@@ -19,12 +19,18 @@ export interface PrefsView {
   motion: MotionPref;
   faceContrast: FaceContrast;
   autostart: boolean;
+  voiceEnabled: boolean;
+  voiceInputDevice: string | null;
+  voiceOutputDevice: string | null;
 }
 
 export interface PrefsPatch {
   theme?: ThemePref;
   motion?: MotionPref;
   faceContrast?: FaceContrast;
+  /** '' = system default device */
+  voiceInputDevice?: string;
+  voiceOutputDevice?: string;
 }
 
 /** Ellipse in logical px relative to the character window's client area. */
@@ -84,6 +90,11 @@ export interface CommandArgs {
   list_monitors: undefined;
   move_character_to_monitor: { index: number };
   set_force_interactive: { force: boolean };
+  voice_status: undefined;
+  voice_command: { command: VoiceCommand };
+  voice_set_enabled: { enabled: boolean };
+  voice_restart: undefined;
+  open_mic_settings: undefined;
 }
 
 export interface CommandResults {
@@ -92,7 +103,75 @@ export interface CommandResults {
   set_autostart: PrefsView;
   get_backdrop: Backdrop;
   list_monitors: MonitorInfo[];
+  voice_status: VoiceStatus;
+  voice_set_enabled: PrefsView;
 }
 
 export type CommandName = keyof CommandArgs;
 export type CommandResult<C extends CommandName> = C extends keyof CommandResults ? CommandResults[C] : void;
+
+// --- voice (services/voice <-> src-tauri/src/voice) -------------------------
+
+export const VOICE_EVENT = 'voice://event';
+
+/** What the voice pipeline is doing (reported by the service). */
+export type VoiceState =
+  | 'stopped'
+  | 'starting'
+  | 'idle' // waiting for "Hey ZEN"
+  | 'listening'
+  | 'transcribing'
+  | 'thinking'
+  | 'speaking'
+  | 'paused';
+
+/** Lifecycle of the service process (managed by ZEN). */
+export type VoiceServiceStatus = 'disabled' | 'missing' | 'starting' | 'running' | 'crashed' | 'failed';
+export type MicStatus = 'ok' | 'denied' | 'missing' | 'silent';
+
+export interface VoiceError {
+  code: string;
+  message: string;
+  fatal?: boolean;
+}
+
+export type VoiceEvent =
+  | { type: 'service'; status: VoiceServiceStatus; error?: VoiceError | null }
+  | { type: 'state'; state: VoiceState; reason?: string }
+  | { type: 'status'; phase: 'downloading' | 'loading'; message: string }
+  | { type: 'ready'; wakeEngine: string | null; tts: string; stt: string; devices: VoiceDevices }
+  | { type: 'devices' } & VoiceDevices
+  | { type: 'mic'; status: MicStatus; detail: string }
+  | { type: 'wake'; engine: string; score: number; bargeIn: boolean }
+  | { type: 'interrupted'; by: 'wake' | 'user'; audioStoppedMs: number }
+  | { type: 'transcript'; text: string; final: boolean }
+  | { type: 'response_delta'; text: string }
+  | { type: 'response'; text: string; final: boolean }
+  | { type: 'level'; source: 'input' | 'output'; value: number }
+  | { type: 'no_speech' }
+  | { type: 'wake_engine'; engine: string; phrase: string }
+  | ({ type: 'error' } & VoiceError);
+
+export interface VoiceDevices {
+  inputs: string[];
+  outputs: string[];
+  defaultInput: string | null;
+  defaultOutput: string | null;
+}
+
+export type VoiceCommand =
+  | { cmd: 'listen' }
+  | { cmd: 'interrupt' }
+  | { cmd: 'cancel' }
+  | { cmd: 'ask'; text: string }
+  | { cmd: 'say'; text: string }
+  | { cmd: 'pause'; paused: boolean }
+  | { cmd: 'list_devices' };
+
+export interface VoiceStatus {
+  service: VoiceServiceStatus;
+  state: VoiceState;
+  mic: { status: MicStatus; detail: string } | null;
+  ready: { wakeEngine: string | null; tts: string; stt: string; devices: VoiceDevices } | null;
+  lastError: VoiceError | null;
+}

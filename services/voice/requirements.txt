@@ -1,0 +1,10 @@
+# ZEN voice service (Python 3.10–3.12, CPU-only friendly)
+numpy>=1.26
+scipy>=1.11
+sounddevice>=0.4.6
+soundfile>=0.12
+onnxruntime>=1.17
+openwakeword>=0.6.0
+faster-whisper>=1.0.3
+kokoro-onnx>=0.4.0
+piper-tts>=1.2.0

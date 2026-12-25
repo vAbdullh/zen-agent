@@ -4,6 +4,7 @@ import { NATIVE_EVENTS } from '@shared/types/ipc';
 import { ChatPanel } from '../components/chat/ChatPanel';
 import { ResizeHandles } from '../components/chat/ResizeHandles';
 import { useMotionReduced, usePrefs, useTheme } from '../hooks/usePrefs';
+import { useVoiceSync } from '../hooks/useVoice';
 import { call, currentWindow, subscribe } from '../services/native';
 
 /**
@@ -13,6 +14,7 @@ import { call, currentWindow, subscribe } from '../services/native';
 export default function ChatWindow() {
   const prefs = usePrefs();
   useTheme(prefs);
+  useVoiceSync();
   const reduced = useMotionReduced(prefs);
 
   const [open, setOpen] = useState(false);

@@ -3,7 +3,7 @@
 
 use crate::{
     persistence::{self, PrefsPatch, PrefsStore, PrefsView},
-    tray,
+    tray, voice,
     window_manager::{self, hit_test::HitRegion, MonitorInfo, WindowRuntime},
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -32,8 +32,58 @@ pub fn update_prefs(app: AppHandle, patch: PrefsPatch) -> PrefsView {
         if let Some(contrast) = patch.face_contrast {
             p.face_contrast = contrast;
         }
+        if let Some(device) = &patch.voice_input_device {
+            p.voice_input_device = Some(device.clone()).filter(|d| !d.is_empty());
+        }
+        if let Some(device) = &patch.voice_output_device {
+            p.voice_output_device = Some(device.clone()).filter(|d| !d.is_empty());
+        }
     });
+    if patch.voice_input_device.is_some() || patch.voice_output_device.is_some() {
+        voice::apply_prefs(&app);
+    }
     broadcast_prefs(&app)
+}
+
+// --- voice -------------------------------------------------------------------
+
+#[tauri::command]
+pub fn voice_status(app: AppHandle) -> voice::VoiceStatus {
+    voice::status(&app)
+}
+
+/// Forward a command to the voice service (`listen`, `interrupt`, `cancel`,
+/// `ask`, `say`, `pause`, `list_devices`). Only known commands pass.
+#[tauri::command]
+pub fn voice_command(app: AppHandle, command: serde_json::Value) -> Result<(), String> {
+    const ALLOWED: [&str; 7] = ["listen", "interrupt", "cancel", "ask", "say", "pause", "list_devices"];
+    let name = command.get("cmd").and_then(|c| c.as_str()).unwrap_or_default();
+    if !ALLOWED.contains(&name) {
+        return Err(format!("unsupported voice command {name:?}"));
+    }
+    if voice::send(&app, &command) { Ok(()) } else { Err("voice service is not running".into()) }
+}
+
+// Async: starting/stopping waits on the child process; keep it off the main thread.
+#[tauri::command]
+pub async fn voice_set_enabled(app: AppHandle, enabled: bool) -> PrefsView {
+    voice::set_enabled(&app, enabled);
+    broadcast_prefs(&app)
+}
+
+#[tauri::command]
+pub async fn voice_restart(app: AppHandle) {
+    voice::restart(&app);
+}
+
+/// Windows Settings > Privacy & security > Microphone.
+#[tauri::command]
+pub fn open_mic_settings() -> Result<(), String> {
+    std::process::Command::new("explorer.exe")
+        .arg("ms-settings:privacy-microphone")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Latest detected backdrop behind the character (`dark` | `light`).
@@ -94,13 +144,16 @@ pub fn show_character_menu(app: AppHandle, window: WebviewWindow) -> Result<(), 
     window.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
+// Commands that *create* windows must be async: a synchronous command runs on
+// the main thread, and building a webview there deadlocks on Windows (the app
+// froze when Settings was opened from the chat).
 #[tauri::command]
-pub fn open_settings(app: AppHandle) {
+pub async fn open_settings(app: AppHandle) {
     window_manager::open_settings(&app);
 }
 
 #[tauri::command]
-pub fn open_dev_panel(app: AppHandle) {
+pub async fn open_dev_panel(app: AppHandle) {
     window_manager::open_dev_panel(&app);
 }
 
