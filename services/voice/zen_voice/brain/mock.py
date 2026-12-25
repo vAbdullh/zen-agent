@@ -30,9 +30,11 @@ class MockBrain:
             reply = "I'm your desktop companion. My real brain arrives in a later phase."
         elif re.search(r"\b(long|story|talk)\b", t):
             reply = ("Sure. This is a longer answer so you can try interrupting me. "
-                     "Just say the wake phrase while I'm talking, and I will stop right away "
+                     "Just start talking while I'm speaking, and I will stop right away "
                      "and listen to you instead. I can keep going for a little while, "
                      "counting slowly: one, two, three, four, five, six, seven, eight.")
+        elif re.search(r"\b(bye|goodbye|that's all|that is all|never mind|stop listening)\b", t):
+            reply = "Okay, talk to you later."
         elif re.search(r"\b(thanks|thank you)\b", t):
             reply = "You're welcome."
         else:

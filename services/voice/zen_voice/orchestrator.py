@@ -1,9 +1,14 @@
 """Voice state machine.
 
-    idle ──wake──▶ listening ──end of speech──▶ transcribing ──▶ thinking ──▶ speaking ──▶ idle
-      ▲               │ no speech                                                │
-      └───────────────┘                                                          │
-    wake phrase / `interrupt` at any time while busy ── stop audio now ──▶ listening
+    idle ──wake──▶ listening ──end of speech──▶ transcribing ──▶ thinking ──▶ speaking ─┐
+      ▲               │ no speech                                                         │
+      └───────────────┘◀── follow-up silence / "bye" ── listening (follow-up) ◀──────────┘
+    wake phrase / talking over ZEN / `interrupt` while busy ── stop audio now ──▶ listening
+
+Conversation: once woken, ZEN keeps listening for a follow-up after every
+spoken answer, so the wake phrase is needed only once per conversation.
+Talking over ZEN interrupts it; an echo gate (bargein.py) keeps ZEN's own
+voice from the speakers from interrupting itself.
 
 One audio thread feeds every 80 ms frame through VAD and either the wake-word
 engine (idle and while busy, for barge-in) or the utterance collector
@@ -23,6 +28,7 @@ import numpy as np
 
 from .audio.input import FRAME, SAMPLE_RATE
 from .audio.output import Player
+from .bargein import EchoGate
 from .brain import Brain, Turn
 from .config import Config
 from .protocol import Throttle, emit
@@ -39,6 +45,9 @@ IDLE, LISTENING, TRANSCRIBING, THINKING, SPEAKING, PAUSED = (
 BUSY = {TRANSCRIBING, THINKING, SPEAKING}
 FRAME_S = FRAME / SAMPLE_RATE
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# Ends a conversation (the brain still answers, then ZEN goes back to idle).
+_END_CONVERSATION = re.compile(
+    r"\b(bye|goodbye|that's all|that is all|that's it|never mind|nevermind|stop listening)\b", re.I)
 
 
 def sentences(chunks: Iterable[str]) -> Iterator[str]:
@@ -64,6 +73,11 @@ class Orchestrator:
         self._frames: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
         self._stopped = threading.Event()
         self._in_level = Throttle(0.08)
+        self.gate = EchoGate(margin=cfg.listen.barge_in_margin)
+        self._conversation = False  # keep listening after each spoken answer
+        self._follow_up = False  # current listening window is a follow-up
+        self._listen_timeout = cfg.listen.no_speech_timeout
+        self._empty_follow_ups = 0
         self._reset_listening()
 
     # -- state -------------------------------------------------------------
@@ -121,8 +135,26 @@ class Orchestrator:
             if self._in_level.ready():
                 emit("level", source="input", value=round(rms_level(frame), 3))
             self._collect(frame, prob)
-        elif self.wake is not None:
-            self.wake.process(frame, prob)  # idle, and while busy for barge-in
+        else:
+            if (state == SPEAKING and self.cfg.listen.barge_in_speech
+                    and self.gate.process(frame, prob, self.player.out_rms)):
+                self._barge_in_by_speech()
+                return
+            if self.wake is not None:
+                self.wake.process(frame, prob)  # idle, and while busy for barge-in
+
+    def _barge_in_by_speech(self) -> None:
+        """The user talked over ZEN: stop now and keep what they already said."""
+        with self._lock:
+            if self.state != SPEAKING:
+                return
+            preroll = self.gate.preroll()
+            started = time.monotonic()
+            self._cancel_turn()
+            emit("interrupted", by="speech", audioStoppedMs=round((time.monotonic() - started) * 1000, 1))
+            self.listen(reason="interrupted")
+            # The words that triggered the interruption start the utterance.
+            self._utt, self._heard, self._silence = preroll, True, 0.0
 
     # -- wake word ---------------------------------------------------------
     def on_wake(self, det: Detection) -> None:
@@ -136,6 +168,8 @@ class Orchestrator:
                 emit("interrupted", by="wake", audioStoppedMs=round((time.monotonic() - started) * 1000, 1))
             emit("wake", engine=det.engine, score=round(det.score, 3), bargeIn=barge_in)
             if det.command_audio is not None:  # "Hey ZEN, what time is it?" in one breath
+                self._conversation = self.cfg.listen.conversation
+                self._follow_up, self._empty_follow_ups = False, 0
                 self._start_turn(audio=det.command_audio, strip_wake=True)
             else:
                 self.listen(reason="interrupted" if barge_in else "wake")
@@ -148,10 +182,14 @@ class Orchestrator:
         self._listen_started = time.monotonic()
 
     def listen(self, reason: str = "manual") -> None:
+        """Start listening (wake word, mic button, interruption): starts a conversation."""
         with self._lock:
             if self.state in BUSY:
                 self._cancel_turn()
             self._reset_listening()
+            self._conversation = self.cfg.listen.conversation
+            self._follow_up, self._empty_follow_ups = False, 0
+            self._listen_timeout = self.cfg.listen.no_speech_timeout
             if self.wake is not None:
                 self.wake.reset()
             self._set_state(LISTENING, reason=reason)
@@ -165,9 +203,13 @@ class Orchestrator:
             self._silence += FRAME_S
         duration = len(self._utt) * FRAME_S
         if not self._heard:
-            if time.monotonic() - self._listen_started > lc.no_speech_timeout:
-                emit("no_speech")
-                self._set_state(IDLE, reason="no speech")
+            if time.monotonic() - self._listen_started > self._listen_timeout:
+                if self._follow_up:  # quiet after an answer: the conversation is over
+                    self._conversation = self._follow_up = False
+                    self._set_state(IDLE, reason="conversation over")
+                else:
+                    emit("no_speech")
+                    self._set_state(IDLE, reason="no speech")
             elif len(self._utt) > 5:  # keep ~0.4 s of lead-in only
                 self._utt.pop(0)
         elif self._silence >= lc.end_silence or duration >= lc.max_utterance:
@@ -177,9 +219,11 @@ class Orchestrator:
 
     # -- turns -------------------------------------------------------------
     def ask(self, text: str) -> None:
+        self._conversation = False  # typed: don't open the mic afterwards
         self._start_turn(text=text)
 
     def say(self, text: str) -> None:
+        self._conversation = False
         self._start_turn(text=text, speak_only=True)
 
     def interrupt(self) -> None:
@@ -221,9 +265,17 @@ class Orchestrator:
                 if cancel.is_set():
                     return
                 if not text:
+                    if self._conversation and self._empty_follow_ups < 2:
+                        self._empty_follow_ups += 1  # noise, a cough: keep listening
+                        self._listen_follow_up(turn)
+                        return
+                    self._conversation = False
                     emit("no_speech")
                     self._set_state(IDLE, turn, "nothing understood")
                     return
+                self._empty_follow_ups = 0
+                if _END_CONVERSATION.search(text):
+                    self._conversation = False
                 emit("transcript", text=text, final=True)
             if speak_only:
                 reply = text or ""
@@ -235,11 +287,26 @@ class Orchestrator:
                 if not cancel.is_set():
                     self.history = (self.history + [Turn(text, reply)])[-20:]
             if not cancel.is_set():
-                self._set_state(IDLE, turn, "done")
+                if self._conversation and not speak_only:
+                    self._listen_follow_up(turn)
+                else:
+                    self._set_state(IDLE, turn, "done")
         except Exception as e:
             log.exception("turn %d failed", turn)
             emit("error", code="turn_failed", message=str(e))
             self._set_state(IDLE, turn, "error")
+
+    def _listen_follow_up(self, turn: int) -> None:
+        """After an answer: listen again without the wake word, for a while."""
+        with self._lock:
+            if turn != self._turn:
+                return
+            self._reset_listening()
+            self._follow_up = True
+            self._listen_timeout = self.cfg.listen.follow_up_timeout
+            if self.wake is not None:
+                self.wake.reset()
+            self._set_state(LISTENING, turn, "follow-up")
 
     def _think(self, text: str, turn: int, cancel: threading.Event) -> Iterator[str]:
         """Stream the brain's reply to the UI while passing it on for speech."""
@@ -262,6 +329,7 @@ class Orchestrator:
                 if cancel.is_set():
                     return " ".join(spoken)
                 if not started:
+                    self.gate.reset()
                     self.player.begin(self.tts.sample_rate)
                     started = True
                     self._set_state(SPEAKING, turn)
@@ -271,4 +339,5 @@ class Orchestrator:
             while not self.player.wait(0.05):
                 if cancel.is_set():
                     break
+            log.info("reply played; echo coupling %.3f", self.gate.coupling)
         return " ".join(spoken)

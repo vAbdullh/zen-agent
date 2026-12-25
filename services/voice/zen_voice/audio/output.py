@@ -34,6 +34,8 @@ class Player:
         self._done = threading.Event()
         self._done.set()
         self._level = 0.0
+        # Raw RMS of the block just played (echo reference for barge-in).
+        self.out_rms = 0.0
 
     def begin(self, sample_rate: int) -> None:
         """Open the output stream for a new reply."""
@@ -104,6 +106,7 @@ class Player:
         out[written:, 0] = 0.0
         block = out[:written, 0]
         rms = float(np.sqrt(np.mean(block * block))) if written else 0.0
+        self.out_rms = rms
         # Speech RMS (~0.02-0.25) -> 0..1, fast attack, slower release.
         target = min(1.0, max(0.0, (rms - 0.01) * 5.0))
         self._level += (target - self._level) * (0.6 if target > self._level else 0.25)
@@ -112,5 +115,6 @@ class Player:
             raise sd.CallbackStop
 
     def _on_finished(self) -> None:
+        self.out_rms = 0.0
         self.on_level(0.0)
         self._done.set()

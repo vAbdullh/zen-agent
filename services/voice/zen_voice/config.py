@@ -54,9 +54,17 @@ class AudioConfig:
 @dataclass
 class ListenConfig:
     no_speech_timeout: float = 6.0  # back to wake listening if nobody speaks
-    end_silence: float = 0.8  # end of utterance after this much silence
+    end_silence: float = 1.0  # end of utterance after this much silence
     max_utterance: float = 15.0
     speech_threshold: float = 0.5  # VAD probability
+    # Conversation: after a spoken answer, keep listening for a follow-up
+    # (no wake word needed) until this much silence, or "bye" / "that's all".
+    conversation: bool = True
+    follow_up_timeout: float = 8.0
+    # Talking over ZEN interrupts it (not only the wake phrase). The mic must be
+    # this many times louder than ZEN's own echo; raise it if ZEN interrupts itself.
+    barge_in_speech: bool = True
+    barge_in_margin: float = 2.5
 
 
 @dataclass

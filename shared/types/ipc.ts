@@ -143,7 +143,7 @@ export type VoiceEvent =
   | { type: 'devices' } & VoiceDevices
   | { type: 'mic'; status: MicStatus; detail: string }
   | { type: 'wake'; engine: string; score: number; bargeIn: boolean }
-  | { type: 'interrupted'; by: 'wake' | 'user'; audioStoppedMs: number }
+  | { type: 'interrupted'; by: 'wake' | 'user' | 'speech'; audioStoppedMs: number }
   | { type: 'transcript'; text: string; final: boolean }
   | { type: 'response_delta'; text: string }
   | { type: 'response'; text: string; final: boolean }

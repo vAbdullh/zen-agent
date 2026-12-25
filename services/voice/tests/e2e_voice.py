@@ -29,6 +29,8 @@ def make_clips() -> None:
         "long": ("Tell me a long story.", "am_michael"),
         "jarvis": ("Hey Jarvis.", "am_michael"),
         "other": ("I was reading about meditation yesterday.", "am_michael"),
+        "cmd2": ("What's the date today?", "am_michael"),
+        "bye": ("Okay, bye.", "am_michael"),
     }
     missing = {k: v for k, v in needed.items() if not (AUDIO / f"{k}.wav").exists()}
     if not missing:
@@ -111,7 +113,8 @@ def check(name: str, fn) -> None:
 
 def main() -> int:
     make_clips()
-    svc = Service({"audio": {"input_file": ":inject:"}})
+    # Short follow-up window so each conversation ends quickly in tests.
+    svc = Service({"audio": {"input_file": ":inject:"}, "listen": {"follow_up_timeout": 2.5}})
     ready = svc.wait(lambda e: e["type"] == "ready", 120, "ready")
     print(f"service ready: wake={ready['wakeEngine']} tts={ready['tts']} stt={ready['stt']}")
     svc.state("idle")
@@ -201,8 +204,60 @@ def main() -> int:
         svc.drain()
         svc.send(cmd="ask", text="hello there")
         resp = svc.wait(lambda e: e["type"] == "response", 10, "response")
-        svc.state("idle", 20)
-        return f"-> {resp['text']!r}"
+        idle = svc.state("idle", 20)
+        follow = [e for e in svc.log if e["type"] == "state" and e.get("reason") == "follow-up" and e["_t"] >= resp["_t"]]
+        assert not follow, "typed question opened the mic"
+        return f"-> {resp['text']!r} (back to idle, mic not opened)"
+
+    def conversation():
+        svc.drain()
+        svc.inject("wake")
+        svc.state("listening", 10)
+        svc.inject("cmd")
+        svc.wait(lambda e: e["type"] == "response", 20, "first response")
+        svc.wait(lambda e: e["type"] == "state" and e.get("reason") == "follow-up", 20, "follow-up listening")
+        t_follow = time.monotonic()
+        svc.inject("cmd2")  # no wake word
+        tr2 = svc.wait(lambda e: e["type"] == "transcript", 15, "follow-up transcript")
+        assert "date" in tr2["text"].lower(), tr2["text"]
+        r2 = svc.wait(lambda e: e["type"] == "response", 10, "second response")
+        svc.wait(lambda e: e["type"] == "state" and e.get("reason") == "follow-up", 20, "second follow-up")
+        svc.inject("bye")
+        tr3 = svc.wait(lambda e: e["type"] == "transcript", 15, "bye transcript")
+        svc.wait(lambda e: e["type"] == "response", 10, "bye response")
+        idle = svc.state("idle", 20)
+        assert idle.get("reason") == "done", idle
+        wakes = [e for e in svc.log if e["type"] == "wake" and e["_t"] >= t_follow]
+        assert not wakes, "wake word was needed again"
+        return f"follow-up {tr2['text']!r} -> {r2['text']!r} without the wake word; {tr3['text']!r} ended it"
+
+    def conversation_timeout():
+        svc.drain()
+        svc.inject("wake")
+        svc.state("listening", 10)
+        svc.inject("cmd")
+        svc.wait(lambda e: e["type"] == "state" and e.get("reason") == "follow-up", 30, "follow-up listening")
+        t0 = time.monotonic()
+        idle = svc.state("idle", 10)
+        assert idle.get("reason") == "conversation over", idle
+        return f"quiet follow-up ended the conversation after {time.monotonic() - t0:.1f}s"
+
+    def barge_in_speech():
+        svc.drain()
+        svc.inject("wake")
+        svc.state("listening", 10)
+        svc.inject("long")
+        svc.state("speaking", 20)
+        time.sleep(2.0)  # let the echo gate learn the speaker level
+        t_say = time.monotonic()
+        svc.inject("cmd")  # just talk over it, no wake word
+        intr = svc.wait(lambda e: e["type"] == "interrupted", 10, "interrupted")
+        assert intr["by"] == "speech", intr
+        tr = svc.wait(lambda e: e["type"] == "transcript", 15, "transcript after barge-in")
+        assert "time" in tr["text"].lower(), tr["text"]
+        svc.state("idle", 25)
+        return (f"stopped {(intr['_t'] - t_say) * 1000:.0f} ms after the user started talking "
+                f"(audio off in {intr['audioStoppedMs']:.0f} ms); heard {tr['text']!r}")
 
     check("wake word -> listen -> transcribe -> reply -> speak", full_turn)
     check("wake word + command in one breath", one_breath)
@@ -211,6 +266,9 @@ def main() -> int:
     check("no-speech timeout", no_speech_timeout)
     check("no false wake on other speech", no_false_wake)
     check("typed question (ask)", typed_ask)
+    check("conversation: follow-up without the wake word, 'bye' ends it", conversation)
+    check("conversation ends after a quiet follow-up window", conversation_timeout)
+    check("barge-in by talking over ZEN (no wake word)", barge_in_speech)
 
     def shutdown_on_stdin_close():
         t0 = time.monotonic()
